@@ -24,6 +24,13 @@ export default async function refreshEconomy(s,env,clock=Date.now,fetcher=fetch)
  else {let k=held[0],d=await get('items/'+encodeURIComponent(k));let q=quote(d?.item,now);if(q&&q.key===k)market.quotes[k]=q;else market.quotes[k]={...(market.quotes[k]||{}),checked:now};}
  for(let [n,p] of names.sort((a,b)=>(market.players[a[0]]?.checked||0)-(market.players[b[0]]?.checked||0)).slice(0,2)){
  let d=await get('players/'+encodeURIComponent(p.name)+'?lookup=auto'),v=num(d?.player?.stats?.money),at=stamp(d?.player?.statsUpdatedAt,now);let prev=market.players[n]||{};market.players[n]={...prev,checked:now};if(v!==null&&v>=0&&at&&at>(prev.balance?.at||0)){let b={value:v,at};market.players[n]={...prev,checked:now,balance:b,balance_history:[...(prev.balance_history||[]),b].slice(-300)};}}
+ // Retain genuine, distinct quote observations across rotating catalog pages.
+ // No additional provider calls. Cap total history and keep only recent points.
+ let history=market.quoteHistory||{};
+ let visible=[...Object.values(market.quotes),...(market.catalog?.entries||[]),...(market.movers?.gainers||[]),...(market.movers?.losers||[])].filter(q=>q&&validKey(q.key)&&typeof q.price==='number'&&Number.isFinite(q.price)&&q.price>=0&&Number.isFinite(q.at)&&q.at>0&&q.at<=now);
+ for(let q of visible){let old=history[q.key]||[],byTime=new Map(old.map(p=>[p.at,p.value]));byTime.set(q.at,q.price);history[q.key]=[...byTime].sort((a,b)=>a[0]-b[0]).slice(-16).map(([at,value])=>({at,value}));}
+ market.quoteHistory=Object.fromEntries(Object.entries(history).sort((a,b)=>(ids.includes(b[0])?1:0)-(ids.includes(a[0])?1:0)||(b[1].at(-1)?.at||0)-(a[1].at(-1)?.at||0)).slice(0,300));
+ for(let q of visible){delete q.observedQuotes;if(market.quoteHistory[q.key])q.observedQuotes=market.quoteHistory[q.key];}
  // Keep currently held quotes and old held quotes up to a bounded cache size.
  market.quotes=Object.fromEntries(Object.entries(market.quotes).sort((a,b)=>(ids.includes(b[0])?1:0)-(ids.includes(a[0])?1:0)||(b[1].checked||0)-(a[1].checked||0)).slice(0,1000));
  market.status={...state,lastAttempt:now,lastSuccess:success?now:state.lastSuccess||null,success,errors,configured:true};
